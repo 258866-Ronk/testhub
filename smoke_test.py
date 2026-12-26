@@ -35,7 +35,6 @@ def main():
     check("login ok", s == 200); TOKEN = d["data"]["token"]
     s, d = call("POST", "/api/v1/auth/login", {"username": "viewer", "password": "123456"})
     vt = d["data"]["token"]
-    s, d = call("POST", "/api/v1/runs", {}, )
     # viewer forbidden
     req = urllib.request.Request(BASE + "/api/v1/runs", data=b"{}", method="POST")
     req.add_header("Content-Type", "application/json"); req.add_header("Authorization", "Bearer " + vt)
@@ -55,14 +54,14 @@ def main():
             final = d["data"]; break
         time.sleep(0.5)
     check("worker completed", final is not None and final["status"] == "SUCCESS", str(final))
-    check("9 real cases", final and final["total"] == 8 and final["passed"] == 8, str(final))
+    check("8 real cases", final and final["total"] == 8 and final["passed"] == 8, str(final))
     s, g = call("GET", "/api/v1/runs/" + runno + "/gate", auth=True)
     check("CI gate allowed", g["data"]["allowed"] and g["data"]["exitCode"] == 0)
     s, st = call("GET", "/api/v1/stats/" + runno, auth=True)
     check("stats p95 computed", st["data"]["count"] == 8 and st["data"]["p95"] >= 0)
     s, meta = call("GET", "/api/v1/meta/overview", auth=True)
     check("metadata seeded", len(meta["data"]["projects"]) >= 1)
-    check("no fake prebuilt runs", True)
+    check("gate matches completed run", final and g["data"]["runNo"] == runno and g["data"]["status"] == final["status"])
     print("\nSMOKE RESULT: %d passed, %d failed" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1
 

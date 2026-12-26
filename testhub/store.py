@@ -53,8 +53,13 @@ def claim_outbox():
             conn.rollback()
             return None
         # second CAS on run state: only PENDING -> RUNNING
-        conn.execute("UPDATE th_run SET status='RUNNING', attempt=attempt+1 "
+        claimed = conn.execute("UPDATE th_run SET status='RUNNING', attempt=attempt+1 "
                      "WHERE id=? AND status='PENDING'", (row["run_id"],))
+        if claimed.rowcount != 1:
+            # A duplicate message must not start another execution.
+            conn.execute("UPDATE th_outbox SET status='DONE',last_error='duplicate' WHERE id=?", (row["id"],))
+            conn.commit()
+            return None
         conn.commit()
         return dict(row)
     finally:
@@ -62,15 +67,22 @@ def claim_outbox():
 
 
 def finish_success(outbox_id, run_id, stats):
+    """A completed engine invocation may still contain failed assertions."""
+    status = "FAILED" if stats["failed"] else "SUCCESS"
     conn = connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        conn.execute("UPDATE th_outbox SET status='DONE' WHERE id=?", (outbox_id,))
-        conn.execute(
-            "UPDATE th_run SET status='SUCCESS', total=?, passed=?, failed=?, pass_rate=?, "
-            "duration_ms=?, finished_at=?, error='' WHERE id=? AND status='RUNNING'",
-            (stats["total"], stats["passed"], stats["failed"], stats["pass_rate"],
-             stats["duration_ms"], now(), run_id))
+        ack = conn.execute(
+            "UPDATE th_outbox SET status='DONE' WHERE id=? AND run_id=? AND status='PROCESSING'",
+            (outbox_id, run_id))
+        changed = conn.execute(
+            "UPDATE th_run SET status=?, total=?, passed=?, failed=?, pass_rate=?, "
+            "duration_ms=?, finished_at=?, error=? WHERE id=? AND status='RUNNING'",
+            (status, stats["total"], stats["passed"], stats["failed"], stats["pass_rate"],
+             stats["duration_ms"], now(), "Test cases failed" if stats["failed"] else "", run_id))
+        if ack.rowcount != 1 or changed.rowcount != 1:
+            conn.rollback()
+            return
         conn.execute("DELETE FROM th_run_case WHERE run_id=?", (run_id,))
         conn.executemany(
             "INSERT INTO th_run_case(run_id,name,passed,status_code,response_time_ms) VALUES(?,?,?,?,?)",

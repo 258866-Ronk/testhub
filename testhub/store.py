@@ -1,5 +1,7 @@
 """All SQL lives here. Outbox is written in the SAME transaction as the run."""
 import time
+import uuid
+from . import config
 from datetime import datetime
 from .db import connect
 
@@ -17,12 +19,22 @@ def create_run(suite_id, idempotency_key, mode):
         if existing:
             conn.rollback()
             return {"run_no": existing["run_no"], "status": existing["status"], "created": False}
-        seq = conn.execute("SELECT COUNT(*)+1 AS n FROM th_run").fetchone()["n"]
-        run_no = "RUN-" + datetime.now().strftime("%Y%m%d%H%M%S") + "-%04d" % seq
-        cur = conn.execute(
-            "INSERT INTO th_run(run_no,suite_id,idempotency_key,status,mode,created_at) "
-            "VALUES(?,?,?,'PENDING',?,?)",
-            (run_no, suite_id, idempotency_key, mode, now()))
+        run_no = "RUN-" + uuid.uuid4().hex
+        try:
+            cur = conn.execute(
+                "INSERT INTO th_run(run_no,suite_id,idempotency_key,status,mode,created_at) "
+                "VALUES(?,?,?,'PENDING',?,?)",
+                (run_no, suite_id, idempotency_key, mode, now()))
+        except Exception as exc:
+            # Concurrent MySQL requests may both observe a missing key.
+            if config.BACKEND != "mysql" or exc.args[:1] != (1062,):
+                raise
+            conn.rollback()
+            winner = conn.execute("SELECT run_no,status FROM th_run WHERE idempotency_key=?",
+                                  (idempotency_key,)).fetchone()
+            if not winner:
+                raise
+            return dict(winner, created=False)
         run_id = cur.lastrowid
         conn.execute(
             "INSERT INTO th_outbox(run_id,status,available_at,created_at) VALUES(?,'NEW',?,?)",
@@ -43,7 +55,8 @@ def claim_outbox():
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT * FROM th_outbox WHERE status='NEW' AND available_at<=? "
-            "ORDER BY id LIMIT 1", (time.time(),)).fetchone()
+            "ORDER BY id LIMIT 1" + (" FOR UPDATE SKIP LOCKED" if config.BACKEND == "mysql" else ""),
+            (time.time(),)).fetchone()
         if not row:
             conn.rollback()
             return None

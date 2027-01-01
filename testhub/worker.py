@@ -1,7 +1,7 @@
 """Background worker + cron scheduler, both daemon threads."""
 import threading, time, datetime
 from . import config
-from . import store, engine
+from . import store, engine, diagnose
 
 
 def _process_one(msg):
@@ -12,7 +12,13 @@ def _process_one(msg):
         stats = engine.run_engine(run_no, mode)
         store.finish_success(msg["id"], msg["run_id"], stats)
     except Exception as exc:
-        store.finish_fault(msg["id"], msg["run_id"], str(exc), config.MAX_RETRIES)
+        attempt = store.finish_fault(msg["id"], msg["run_id"], str(exc), config.MAX_RETRIES)
+        if run:
+            diagnose.record(run, diagnose.failure_kind(exc),
+                            "retry" if attempt <= config.MAX_RETRIES else "dead_letter")
+    else:
+        if run:
+            diagnose.record(run, "case_failed" if stats["failed"] else "success", "complete")
 
 
 def worker_loop(stop):

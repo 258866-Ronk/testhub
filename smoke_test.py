@@ -62,6 +62,9 @@ def main():
     s, meta = call("GET", "/api/v1/meta/overview", auth=True)
     check("metadata seeded", len(meta["data"]["projects"]) >= 1)
     check("gate matches completed run", final and g["data"]["runNo"] == runno and g["data"]["status"] == final["status"])
+    s, audit = call("GET", "/api/v1/runs/" + runno + "/audit", auth=True)
+    check("SQL audit matches case counts", s == 200 and audit["data"]["consistent"]
+          and audit["data"]["counts"] == {k: final[k] for k in ("total", "passed", "failed")})
     print("\nSMOKE RESULT: %d passed, %d failed" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1
 

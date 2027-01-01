@@ -94,3 +94,17 @@ grep -h 'engine_timeout' data/runs/RUN-*/events.jsonl
 engine_timeout、engine_missing、report_missing、report_invalid 和 platform_error 区分平台故障。
 retry 表示等待重试，dead_letter 表示已耗尽重试。脚本在无记录或出现损坏行时退出码为 1。
 结合该次运行的 engine.log 和 report.json 进一步分析。不要公开运行目录、快照和日志。
+
+## 并发触发、领取与事务回归
+
+```sh
+python -m pytest -q tests/test_concurrency.py
+```
+
+测试使用临时 SQLite 文件、独立的 Flask 测试客户端和线程屏障，不会启动生产任务。
+
+- 20 个客户端提交同一幂等键，核对只生成一个运行编号、一行任务和一条 Outbox 消息。随后 8 个线程竞争领取，检查只有一个成功、任务进入 RUNNING 且 attempt 为 1。
+- 12 个不同键分别创建。相同键再次提交必须匹配套件和执行模式，冲突时 HTTP 409。MySQL 唯一键竞争后的重查路径也执行同一校验。
+- 注入 Outbox 写入失败，检查主任务一并回滚。解除故障后使用原键重试，可正常创建。
+
+以上验证覆盖单次领取和事务一致性，不涵盖进程崩溃后的端到端恰好一次执行。MySQL 的 Compose 冒烟检查与这里的 SQLite 并发测试分开统计。

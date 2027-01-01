@@ -24,3 +24,7 @@ WORK_ROOT = _env("TESTHUB_WORK_ROOT", os.path.join(BASE, "data", "runs"))
 TIMEOUT_SEC = int(_env("TESTHUB_TIMEOUT", "60"))
 MAX_RETRIES = int(_env("TESTHUB_MAX_RETRIES", "3"))
 POLL_INTERVAL = float(_env("TESTHUB_POLL", "0.5"))
+
+BACKEND = _env("TESTHUB_BACKEND", "sqlite")
+if BACKEND not in {"sqlite", "mysql"}:
+    raise ValueError("TESTHUB_BACKEND must be sqlite or mysql")

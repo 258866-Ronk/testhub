@@ -82,7 +82,9 @@ def gate(run_no):
     r = store.get_run(run_no)
     if not r:
         return jsonify({"code": 404, "msg": "not found"}), 404
-    allowed = r["status"] == "SUCCESS" and r["total"] > 0 and r["failed"] == 0
+    from .audit import reconcile
+    allowed = (r["status"] == "SUCCESS" and r["total"] > 0 and r["failed"] == 0
+               and reconcile(run_no, r)["consistent"])
     return ok({"runNo": run_no, "status": r["status"], "allowed": allowed,
                "exitCode": 0 if allowed else 1,
                "reason": "quality gate passed" if allowed else "run not green"})
@@ -120,3 +122,13 @@ def console():
 def create_app():
     init_db()
     return app
+
+
+@app.get("/api/v1/runs/<run_no>/audit")
+@security.require_role("VIEWER", "OPERATOR", "ADMIN")
+def audit_run(run_no):
+    from .audit import reconcile
+    run = store.get_run(run_no)
+    if not run:
+        return jsonify({"code": 404, "msg": "not found"}), 404
+    return ok(reconcile(run_no, run))

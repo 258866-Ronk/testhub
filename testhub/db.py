@@ -49,15 +49,18 @@ SEED = """
 INSERT OR IGNORE INTO th_user(username,password,role) VALUES
  ('viewer','123456','VIEWER'),('op','123456','OPERATOR'),('admin','123456','ADMIN');
 INSERT OR IGNORE INTO th_project(code,name) VALUES ('DEMO','演示项目');
-INSERT OR IGNORE INTO th_suite(project_id,code,name,testcase_dir) VALUES
- (1,'API_SMOKE','接口冒烟套件','testcases');
-INSERT OR IGNORE INTO th_task(project_id,suite_id,name,cron,enabled) VALUES
- (1,1,'接口冒烟定时任务','',1);
+INSERT OR IGNORE INTO th_suite(id,project_id,code,name,testcase_dir) VALUES
+ (1,1,'API_SMOKE','接口冒烟套件','testcases');
+INSERT OR IGNORE INTO th_task(id,project_id,suite_id,name,cron,enabled) VALUES
+ (1,1,1,'接口冒烟定时任务','',1);
 """
 
 
 def connect():
-    os.makedirs(os.path.dirname(config.DB_PATH), exist_ok=True)
+    if config.BACKEND == "mysql":
+        from .mysql_db import Connection
+        return Connection()
+    os.makedirs(os.path.dirname(config.DB_PATH) or ".", exist_ok=True)
     conn = sqlite3.connect(config.DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -68,8 +71,12 @@ def connect():
 def init_db():
     conn = connect()
     try:
-        conn.executescript(SCHEMA)
-        conn.executescript(SEED)
+        if config.BACKEND == "mysql":
+            from .mysql_db import bootstrap
+            bootstrap(conn, SEED)
+        else:
+            conn.executescript(SCHEMA)
+            conn.executescript(SEED)
         conn.commit()
     finally:
         conn.close()

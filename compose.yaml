@@ -1,0 +1,40 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_USER: testhub
+      MYSQL_DATABASE: testhub
+      MYSQL_PASSWORD: ${TESTHUB_MYSQL_PASSWORD:?Set TESTHUB_MYSQL_PASSWORD}
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -utesthub testhub -e 'SELECT 1' >/dev/null"]
+      interval: 4s
+      timeout: 5s
+      retries: 35
+  app:
+    build: .
+    environment:
+      TESTHUB_BACKEND: mysql
+      TESTHUB_MYSQL_HOST: db
+      TESTHUB_MYSQL_DATABASE: testhub
+      TESTHUB_MYSQL_USER: testhub
+      TESTHUB_MYSQL_PASSWORD: ${TESTHUB_MYSQL_PASSWORD:?Set TESTHUB_MYSQL_PASSWORD}
+      TESTHUB_SECRET: ${TESTHUB_SECRET:?Set TESTHUB_SECRET}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${TESTHUB_PORT:-9090}:9090"
+    volumes:
+      - ../autotest-pro:/opt/autotest-pro:ro
+      - run-data:/opt/testhub/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,json; assert json.load(urllib.request.urlopen('http://localhost:9090/api/v1/health'))['data']['engineReady']"]
+      interval: 4s
+      timeout: 5s
+      retries: 12
+volumes:
+  db-data:
+  run-data:

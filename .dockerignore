@@ -1,0 +1,8 @@
+*
+!requirements*.txt
+!server.py
+!smoke_test.py
+!testhub/
+!testhub/**
+**/__pycache__/
+**/*.pyc

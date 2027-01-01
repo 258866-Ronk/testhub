@@ -10,10 +10,11 @@ if __name__ == "__main__":
     if "--port" in sys.argv:
         port = int(sys.argv[sys.argv.index("--port") + 1])
     init_db()  # create tables BEFORE worker threads start
+    app._booted = True
     pool = WorkerPool(with_cron=not no_cron)
     pool.start()
     print("TestHub listening on http://127.0.0.1:%d (cron=%s)" % (port, not no_cron), flush=True)
     try:
-        app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False, threaded=True)
+        app.run(host=os.getenv("TESTHUB_BIND", "127.0.0.1"), port=port, debug=False, use_reloader=False, threaded=True)
     finally:
         pool.shutdown()

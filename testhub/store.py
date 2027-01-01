@@ -10,15 +10,25 @@ def now():
     return datetime.now().isoformat(timespec="seconds")
 
 
+class RunConflict(ValueError):
+    """Same idempotency key but different execution semantics."""
+
+
+def _replay(row, suite_id, mode):
+    if row["suite_id"] != suite_id or row["mode"] != mode:
+        raise RunConflict("key already used for a different suite or mode")
+    return {"run_no": row["run_no"], "status": row["status"], "created": False}
+
+
 def create_run(suite_id, idempotency_key, mode):
     conn = connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        existing = conn.execute("SELECT run_no,status FROM th_run WHERE idempotency_key=?",
+        existing = conn.execute("SELECT run_no,status,suite_id,mode FROM th_run WHERE idempotency_key=?",
                                 (idempotency_key,)).fetchone()
         if existing:
             conn.rollback()
-            return {"run_no": existing["run_no"], "status": existing["status"], "created": False}
+            return _replay(existing, suite_id, mode)
         run_no = "RUN-" + uuid.uuid4().hex
         try:
             cur = conn.execute(
@@ -30,11 +40,11 @@ def create_run(suite_id, idempotency_key, mode):
             if config.BACKEND != "mysql" or exc.args[:1] != (1062,):
                 raise
             conn.rollback()
-            winner = conn.execute("SELECT run_no,status FROM th_run WHERE idempotency_key=?",
+            winner = conn.execute("SELECT run_no,status,suite_id,mode FROM th_run WHERE idempotency_key=?",
                                   (idempotency_key,)).fetchone()
             if not winner:
                 raise
-            return dict(winner, created=False)
+            return _replay(winner, suite_id, mode)
         run_id = cur.lastrowid
         conn.execute(
             "INSERT INTO th_outbox(run_id,status,available_at,created_at) VALUES(?,'NEW',?,?)",

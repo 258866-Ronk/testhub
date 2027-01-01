@@ -63,7 +63,10 @@ def create_run():
     body = request.get_json(silent=True) or {}
     suite_id = int(body.get("suiteId", 1))
     key = body.get("idempotencyKey") or ("API:%s" % time.time_ns())
-    result = store.create_run(suite_id, key, body.get("mode", "sequential"))
+    try:
+        result = store.create_run(suite_id, key, body.get("mode", "sequential"))
+    except store.RunConflict as exc:
+        return jsonify({"code": 409, "msg": str(exc)}), 409
     return ok(result)
 
 
